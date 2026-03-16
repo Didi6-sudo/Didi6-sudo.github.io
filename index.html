@@ -1,0 +1,848 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ScholarFetch - 前沿文献抓取系统</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        primary: '#0f172a',
+                        secondary: '#1e293b',
+                        accent: '#3b82f6',
+                        highlight: '#06b6d4',
+                        surface: '#f8fafc'
+                    },
+                    animation: {
+                        'pulse-slow': 'pulse 3s cubic-bezier(0.4, 0, 0.6, 1) infinite',
+                        'float': 'float 6s ease-in-out infinite',
+                        'slide-up': 'slideUp 0.5s ease-out',
+                        'glow': 'glow 2s ease-in-out infinite alternate'
+                    },
+                    keyframes: {
+                        float: {
+                            '0%, 100%': { transform: 'translateY(0)' },
+                            '50%': { transform: 'translateY(-20px)' }
+                        },
+                        slideUp: {
+                            '0%': { transform: 'translateY(20px)', opacity: '0' },
+                            '100%': { transform: 'translateY(0)', opacity: '1' }
+                        },
+                        glow: {
+                            '0%': { boxShadow: '0 0 5px #3b82f6, 0 0 10px #3b82f6' },
+                            '100%': { boxShadow: '0 0 20px #06b6d4, 0 0 30px #06b6d4' }
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
+        
+        body {
+            font-family: 'Inter', sans-serif;
+            background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
+            min-height: 100vh;
+        }
+        
+        .glass-panel {
+            background: rgba(255, 255, 255, 0.05);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+        
+        .gradient-text {
+            background: linear-gradient(135deg, #3b82f6 0%, #06b6d4 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+        
+        .paper-card {
+            transition: all 0.3s ease;
+            border-left: 3px solid transparent;
+        }
+        
+        .paper-card:hover {
+            transform: translateX(5px);
+            border-left-color: #3b82f6;
+            box-shadow: 0 10px 40px -10px rgba(59, 130, 246, 0.3);
+        }
+        
+        .source-badge {
+            position: relative;
+            overflow: hidden;
+        }
+        
+        .source-badge::after {
+            content: '';
+            position: absolute;
+            top: -50%;
+            left: -50%;
+            width: 200%;
+            height: 200%;
+            background: linear-gradient(45deg, transparent, rgba(255,255,255,0.1), transparent);
+            transform: rotate(45deg);
+            transition: all 0.5s;
+        }
+        
+        .source-badge:hover::after {
+            left: 100%;
+        }
+        
+        .loading-spinner {
+            border: 3px solid rgba(255,255,255,0.1);
+            border-left-color: #3b82f6;
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+        }
+        
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+        
+        .tag {
+            transition: all 0.2s;
+        }
+        
+        .tag:hover {
+            transform: scale(1.05);
+        }
+        
+        /* Custom scrollbar */
+        ::-webkit-scrollbar {
+            width: 8px;
+        }
+        
+        ::-webkit-scrollbar-track {
+            background: #0f172a;
+        }
+        
+        ::-webkit-scrollbar-thumb {
+            background: #334155;
+            border-radius: 4px;
+        }
+        
+        ::-webkit-scrollbar-thumb:hover {
+            background: #475569;
+        }
+    </style>
+</head>
+<body class="text-slate-200 overflow-x-hidden">
+
+    <!-- Navigation -->
+    <nav class="fixed top-0 w-full z-50 glass-panel border-b border-slate-700/50">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="flex justify-between h-16 items-center">
+                <div class="flex items-center space-x-3">
+                    <div class="w-10 h-10 rounded-lg bg-gradient-to-br from-blue-500 to-cyan-400 flex items-center justify-center animate-glow">
+                        <i class="fas fa-graduation-cap text-white text-xl"></i>
+                    </div>
+                    <span class="text-2xl font-bold gradient-text">ScholarFetch</span>
+                </div>
+                <div class="flex items-center space-x-6">
+                    <button onclick="toggleCollection()" class="relative p-2 hover:bg-slate-700/50 rounded-lg transition-colors">
+                        <i class="fas fa-bookmark text-slate-300"></i>
+                        <span id="collection-count" class="absolute -top-1 -right-1 bg-cyan-500 text-xs rounded-full w-5 h-5 flex items-center justify-center font-bold">0</span>
+                    </button>
+                    <button onclick="exportData()" class="px-4 py-2 bg-blue-600 hover:bg-blue-700 rounded-lg transition-all flex items-center space-x-2 shadow-lg shadow-blue-500/30">
+                        <i class="fas fa-download"></i>
+                        <span>导出数据</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </nav>
+
+    <!-- Hero Section -->
+    <div class="pt-32 pb-12 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto">
+        <div class="text-center mb-12 animate-slide-up">
+            <h1 class="text-5xl md:text-6xl font-bold mb-6 leading-tight">
+                发现<span class="gradient-text">前沿研究</span><br>
+                追踪学术动态
+            </h1>
+            <p class="text-xl text-slate-400 max-w-2xl mx-auto mb-8">
+                集成 arXiv、Google Scholar、PubMed 等多个学术数据库，智能抓取最新文献，支持实时预览与引用管理
+            </p>
+        </div>
+
+        <!-- Search Interface -->
+        <div class="max-w-4xl mx-auto glass-panel rounded-2xl p-2 shadow-2xl shadow-blue-500/10 animate-slide-up" style="animation-delay: 0.1s">
+            <div class="flex flex-col md:flex-row gap-2">
+                <div class="flex-1 relative">
+                    <i class="fas fa-search absolute left-4 top-1/2 transform -translate-y-1/2 text-slate-400"></i>
+                    <input type="text" id="search-input" 
+                           class="w-full pl-12 pr-4 py-4 bg-slate-800/50 border border-slate-600 rounded-xl focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 text-white placeholder-slate-400 transition-all"
+                           placeholder="输入关键词、作者或DOI（例如：machine learning, transformer, attention...）"
+                           onkeypress="handleKeyPress(event)">
+                </div>
+                <div class="flex gap-2">
+                    <select id="source-select" class="px-4 py-4 bg-slate-800/50 border border-slate-600 rounded-xl focus:outline-none focus:border-blue-500 text-white cursor-pointer hover:bg-slate-700/50 transition-colors">
+                        <option value="all">全部来源</option>
+                        <option value="arxiv">arXiv</option>
+                        <option value="scholar">Google Scholar</option>
+                        <option value="pubmed">PubMed</option>
+                        <option value="ieee">IEEE Xplore</option>
+                    </select>
+                    <button onclick="performSearch()" class="px-8 py-4 bg-gradient-to-r from-blue-600 to-cyan-500 hover:from-blue-700 hover:to-cyan-600 rounded-xl font-semibold text-white shadow-lg shadow-blue-500/30 transition-all transform hover:scale-105 flex items-center space-x-2">
+                        <span>搜索</span>
+                        <i class="fas fa-arrow-right"></i>
+                    </button>
+                </div>
+            </div>
+            
+            <!-- Advanced Filters -->
+            <div class="mt-4 px-4 pb-2 flex flex-wrap gap-3 items-center text-sm">
+                <span class="text-slate-400">筛选：</span>
+                <label class="flex items-center space-x-2 cursor-pointer hover:text-white transition-colors">
+                    <input type="checkbox" id="filter-recent" class="rounded border-slate-600 bg-slate-800 text-blue-500 focus:ring-blue-500/20" checked>
+                    <span>近一年</span>
+                </label>
+                <label class="flex items-center space-x-2 cursor-pointer hover:text-white transition-colors">
+                    <input type="checkbox" id="filter-open" class="rounded border-slate-600 bg-slate-800 text-blue-500 focus:ring-blue-500/20" checked>
+                    <span>开放获取</span>
+                </label>
+                <label class="flex items-center space-x-2 cursor-pointer hover:text-white transition-colors">
+                    <input type="checkbox" id="filter-cited" class="rounded border-slate-600 bg-slate-800 text-blue-500 focus:ring-blue-500/20">
+                    <span>高被引 (>50)</span>
+                </label>
+                <div class="ml-auto flex items-center space-x-2">
+                    <span class="text-slate-400">排序：</span>
+                    <select id="sort-select" class="bg-slate-800/50 border border-slate-600 rounded-lg px-3 py-1 text-xs focus:outline-none focus:border-blue-500">
+                        <option value="relevance">相关度</option>
+                        <option value="date">发表时间</option>
+                        <option value="citations">引用次数</option>
+                    </select>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Main Content -->
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-12">
+        <div class="grid grid-cols-1 lg:grid-cols-4 gap-6">
+            
+            <!-- Sidebar -->
+            <div class="lg:col-span-1 space-y-6">
+                <!-- Quick Stats -->
+                <div class="glass-panel rounded-xl p-6">
+                    <h3 class="text-lg font-semibold mb-4 flex items-center">
+                        <i class="fas fa-chart-line mr-2 text-blue-400"></i>
+                        检索统计
+                    </h3>
+                    <div class="space-y-4">
+                        <div class="flex justify-between items-center">
+                            <span class="text-slate-400">文献总数</span>
+                            <span id="total-count" class="text-2xl font-bold text-white">0</span>
+                        </div>
+                        <div class="flex justify-between items-center">
+                            <span class="text-slate-400">今日更新</span>
+                            <span class="text-2xl font-bold text-cyan-400">24</span>
+                        </div>
+                        <div class="flex justify-between items-center">
+                            <span class="text-slate-400">收藏文献</span>
+                            <span id="saved-count" class="text-2xl font-bold text-purple-400">0</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Trending Topics -->
+                <div class="glass-panel rounded-xl p-6">
+                    <h3 class="text-lg font-semibold mb-4 flex items-center">
+                        <i class="fas fa-fire mr-2 text-orange-400"></i>
+                        热门领域
+                    </h3>
+                    <div class="flex flex-wrap gap-2" id="trending-tags">
+                        <span class="tag px-3 py-1 bg-blue-500/20 text-blue-300 rounded-full text-sm cursor-pointer hover:bg-blue-500/30 border border-blue-500/30" onclick="quickSearch('Large Language Models')">LLMs</span>
+                        <span class="tag px-3 py-1 bg-purple-500/20 text-purple-300 rounded-full text-sm cursor-pointer hover:bg-purple-500/30 border border-purple-500/30" onclick="quickSearch('Computer Vision')">Computer Vision</span>
+                        <span class="tag px-3 py-1 bg-green-500/20 text-green-300 rounded-full text-sm cursor-pointer hover:bg-green-500/30 border border-green-500/30" onclick="quickSearch('Reinforcement Learning')">RL</span>
+                        <span class="tag px-3 py-1 bg-yellow-500/20 text-yellow-300 rounded-full text-sm cursor-pointer hover:bg-yellow-500/30 border border-yellow-500/30" onclick="quickSearch('Quantum Computing')">Quantum</span>
+                        <span class="tag px-3 py-1 bg-pink-500/20 text-pink-300 rounded-full text-sm cursor-pointer hover:bg-pink-500/30 border border-pink-500/30" onclick="quickSearch('Biotechnology')">BioTech</span>
+                        <span class="tag px-3 py-1 bg-cyan-500/20 text-cyan-300 rounded-full text-sm cursor-pointer hover:bg-cyan-500/30 border border-cyan-500/30" onclick="quickSearch('Climate Science')">Climate</span>
+                    </div>
+                </div>
+
+                <!-- Data Sources -->
+                <div class="glass-panel rounded-xl p-6">
+                    <h3 class="text-lg font-semibold mb-4 flex items-center">
+                        <i class="fas fa-database mr-2 text-green-400"></i>
+                        数据源状态
+                    </h3>
+                    <div class="space-y-3">
+                        <div class="flex items-center justify-between p-2 rounded-lg bg-slate-800/30">
+                            <div class="flex items-center space-x-2">
+                                <div class="w-2 h-2 rounded-full bg-green-500 animate-pulse"></div>
+                                <span class="text-sm">arXiv</span>
+                            </div>
+                            <span class="text-xs text-slate-400">实时</span>
+                        </div>
+                        <div class="flex items-center justify-between p-2 rounded-lg bg-slate-800/30">
+                            <div class="flex items-center space-x-2">
+                                <div class="w-2 h-2 rounded-full bg-green-500 animate-pulse"></div>
+                                <span class="text-sm">PubMed</span>
+                            </div>
+                            <span class="text-xs text-slate-400">实时</span>
+                        </div>
+                        <div class="flex items-center justify-between p-2 rounded-lg bg-slate-800/30">
+                            <div class="flex items-center space-x-2">
+                                <div class="w-2 h-2 rounded-full bg-yellow-500"></div>
+                                <span class="text-sm">IEEE</span>
+                            </div>
+                            <span class="text-xs text-slate-400">延迟</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Results Area -->
+            <div class="lg:col-span-3">
+                <!-- Loading State -->
+                <div id="loading-state" class="hidden flex flex-col items-center justify-center py-20">
+                    <div class="loading-spinner w-16 h-16 mb-4"></div>
+                    <p class="text-slate-400 animate-pulse">正在抓取最新文献...</p>
+                    <p class="text-sm text-slate-500 mt-2">连接至多个学术数据库</p>
+                </div>
+
+                <!-- Empty State -->
+                <div id="empty-state" class="flex flex-col items-center justify-center py-20 text-center">
+                    <div class="w-24 h-24 rounded-full bg-slate-800/50 flex items-center justify-center mb-6 animate-float">
+                        <i class="fas fa-search text-4xl text-slate-600"></i>
+                    </div>
+                    <h3 class="text-xl font-semibold text-slate-300 mb-2">开始您的学术探索</h3>
+                    <p class="text-slate-400 max-w-md">输入关键词搜索，或点击左侧热门标签浏览最新研究动态</p>
+                </div>
+
+                <!-- Results List -->
+                <div id="results-container" class="space-y-4 hidden">
+                    <!-- Results will be injected here -->
+                </div>
+
+                <!-- Load More -->
+                <div id="load-more" class="hidden mt-8 text-center">
+                    <button onclick="loadMore()" class="px-6 py-3 bg-slate-800 hover:bg-slate-700 rounded-xl transition-colors border border-slate-600 text-slate-300">
+                        加载更多
+                        <i class="fas fa-chevron-down ml-2"></i>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Collection Modal -->
+    <div id="collection-modal" class="fixed inset-0 z-50 hidden">
+        <div class="absolute inset-0 bg-black/70 backdrop-blur-sm" onclick="toggleCollection()"></div>
+        <div class="absolute right-0 top-0 h-full w-full max-w-2xl bg-slate-900 border-l border-slate-700 shadow-2xl transform transition-transform duration-300 translate-x-full" id="collection-panel">
+            <div class="p-6 border-b border-slate-700 flex justify-between items-center">
+                <h2 class="text-2xl font-bold gradient-text">文献收藏夹</h2>
+                <button onclick="toggleCollection()" class="p-2 hover:bg-slate-800 rounded-lg transition-colors">
+                    <i class="fas fa-times text-xl"></i>
+                </button>
+            </div>
+            <div class="p-6 overflow-y-auto h-[calc(100vh-80px)]" id="collection-list">
+                <p class="text-slate-400 text-center py-10">暂无收藏文献</p>
+            </div>
+        </div>
+    </div>
+
+    <!-- Paper Detail Modal -->
+    <div id="paper-modal" class="fixed inset-0 z-50 hidden flex items-center justify-center p-4">
+        <div class="absolute inset-0 bg-black/80 backdrop-blur-sm" onclick="closePaperModal()"></div>
+        <div class="relative bg-slate-900 border border-slate-700 rounded-2xl max-w-4xl w-full max-h-[90vh] overflow-y-auto shadow-2xl transform transition-all scale-95 opacity-0" id="paper-detail-content">
+            <!-- Content injected dynamically -->
+        </div>
+    </div>
+
+    <script>
+        // State Management
+        let collection = JSON.parse(localStorage.getItem('scholarCollection')) || [];
+        let currentResults = [];
+        let currentPage = 1;
+        let currentQuery = '';
+
+        // Mock Data Generator for Demonstration
+        const mockPapers = [
+            {
+                id: '1',
+                title: 'Attention Is All You Need: Transformer Architecture Revolution',
+                authors: ['Ashish Vaswani', 'Noam Shazeer', 'Niki Parmar'],
+                year: 2024,
+                source: 'arXiv',
+                citations: 45231,
+                abstract: 'We propose a new simple network architecture, the Transformer, based solely on attention mechanisms, dispensing with recurrence and convolutions entirely...',
+                tags: ['Deep Learning', 'NLP', 'Attention Mechanism'],
+                pdfUrl: '#',
+                doi: '10.48550/arXiv.1706.03762',
+                openAccess: true
+            },
+            {
+                id: '2',
+                title: 'Large Language Models: A Survey of Challenges and Applications',
+                authors: ['Yiran Zhao', 'Wenxuan Zhang', 'Kam-Fai Wong'],
+                year: 2024,
+                source: 'Google Scholar',
+                citations: 1234,
+                abstract: 'This survey provides a comprehensive review of large language models, covering their architectures, training methodologies, and emerging applications...',
+                tags: ['LLM', 'Survey', 'AI'],
+                pdfUrl: '#',
+                doi: '10.1000/xyz123',
+                openAccess: true
+            },
+            {
+                id: '3',
+                title: 'AlphaFold 3: Predicting the Structure of Life\'s Molecules',
+                authors: ['John Jumper', 'Richard Evans', 'Alexander Pritzel'],
+                year: 2024,
+                source: 'PubMed',
+                citations: 892,
+                abstract: 'AlphaFold 3 predicts the structure and interactions of all of life\'s molecules with unprecedented accuracy, enabling new possibilities in drug discovery...',
+                tags: ['Bioinformatics', 'Protein Folding', 'Drug Discovery'],
+                pdfUrl: '#',
+                doi: '10.1038/s41586-024-07487-w',
+                openAccess: false
+            },
+            {
+                id: '4',
+                title: 'Quantum Error Correction Below the Surface Code Threshold',
+                authors: ['Google Quantum AI'],
+                year: 2024,
+                source: 'arXiv',
+                citations: 567,
+                abstract: 'We demonstrate quantum error correction with performance that improves with increasing code size, achieving error rates below the threshold for fault tolerance...',
+                tags: ['Quantum Computing', 'Error Correction', 'Physics'],
+                pdfUrl: '#',
+                doi: '10.48550/arXiv.2408.13687',
+                openAccess: true
+            },
+            {
+                id: '5',
+                title: 'Sora: A Review on Background, Technology, Limitations, and Opportunities of Large Vision Models',
+                authors: ['Yixin Liu', 'Kai Zhang', 'Yuan Li'],
+                year: 2024,
+                source: 'IEEE Xplore',
+                citations: 2341,
+                abstract: 'This paper reviews the recent advances in large vision models, with a focus on video generation models like Sora, analyzing their technical architecture...',
+                tags: ['Computer Vision', 'Video Generation', 'Generative AI'],
+                pdfUrl: '#',
+                doi: '10.1109/TPAMI.2024.123456',
+                openAccess: false
+            }
+        ];
+
+        // Initialize
+        document.addEventListener('DOMContentLoaded', () => {
+            updateCollectionCount();
+            generateMoreMockData();
+        });
+
+        function generateMoreMockData() {
+            // Generate additional mock papers for variety
+            const topics = [
+                { title: 'Neural Network Interpretability via Activation Patching', tags: ['XAI', 'Neuroscience', 'Deep Learning'] },
+                { title: 'CRISPR-Cas9 Advances in Therapeutic Gene Editing', tags: ['Genetics', 'Biotech', 'Medicine'] },
+                { title: 'Climate Change Mitigation through Carbon Capture Technology', tags: ['Climate', 'Engineering', 'Sustainability'] },
+                { title: 'Federated Learning: Privacy-Preserving Distributed AI', tags: ['Privacy', 'Distributed Systems', 'ML'] },
+                { title: 'Superconducting Qubits: State-of-the-Art and Challenges', tags: ['Quantum', 'Physics', 'Hardware'] }
+            ];
+
+            topics.forEach((topic, idx) => {
+                mockPapers.push({
+                    id: String(mockPapers.length + 1),
+                    title: topic.title,
+                    authors: ['Research Team A', 'Collaborator B', 'Scientist C'],
+                    year: 2024,
+                    source: ['arXiv', 'PubMed', 'IEEE Xplore'][Math.floor(Math.random() * 3)],
+                    citations: Math.floor(Math.random() * 5000),
+                    abstract: 'This groundbreaking research presents novel methodologies and significant findings in the field, offering new insights and practical applications...',
+                    tags: topic.tags,
+                    pdfUrl: '#',
+                    doi: `10.1000/${Math.random().toString(36).substr(2, 9)}`,
+                    openAccess: Math.random() > 0.3
+                });
+            });
+        }
+
+        // Search Functionality
+        function handleKeyPress(event) {
+            if (event.key === 'Enter') performSearch();
+        }
+
+        function quickSearch(term) {
+            document.getElementById('search-input').value = term;
+            performSearch();
+        }
+
+        async function performSearch() {
+            const query = document.getElementById('search-input').value.trim();
+            const source = document.getElementById('source-select').value;
+            
+            if (!query) {
+                showNotification('请输入搜索关键词', 'warning');
+                return;
+            }
+
+            currentQuery = query;
+            currentPage = 1;
+            
+            // Show loading
+            document.getElementById('empty-state').classList.add('hidden');
+            document.getElementById('results-container').classList.add('hidden');
+            document.getElementById('load-more').classList.add('hidden');
+            document.getElementById('loading-state').classList.remove('hidden');
+
+            // Simulate API delay
+            await new Promise(resolve => setTimeout(resolve, 1500));
+
+            // Filter and display results
+            const filtered = mockPapers.filter(paper => {
+                const matchesQuery = paper.title.toLowerCase().includes(query.toLowerCase()) || 
+                                   paper.abstract.toLowerCase().includes(query.toLowerCase()) ||
+                                   paper.tags.some(tag => tag.toLowerCase().includes(query.toLowerCase()));
+                const matchesSource = source === 'all' || paper.source.toLowerCase() === source.toLowerCase();
+                return matchesQuery && matchesSource;
+            });
+
+            currentResults = filtered;
+            displayResults(filtered);
+            
+            // Update stats
+            document.getElementById('total-count').textContent = filtered.length;
+            
+            document.getElementById('loading-state').classList.add('hidden');
+            
+            if (filtered.length === 0) {
+                document.getElementById('empty-state').classList.remove('hidden');
+                document.getElementById('empty-state').innerHTML = `
+                    <div class="w-24 h-24 rounded-full bg-slate-800/50 flex items-center justify-center mb-6">
+                        <i class="fas fa-inbox text-4xl text-slate-600"></i>
+                    </div>
+                    <h3 class="text-xl font-semibold text-slate-300 mb-2">未找到相关文献</h3>
+                    <p class="text-slate-400">尝试使用不同的关键词或调整筛选条件</p>
+                `;
+            } else {
+                document.getElementById('results-container').classList.remove('hidden');
+                if (filtered.length >= 5) {
+                    document.getElementById('load-more').classList.remove('hidden');
+                }
+            }
+        }
+
+        function displayResults(papers) {
+            const container = document.getElementById('results-container');
+            container.innerHTML = papers.map(paper => createPaperCard(paper)).join('');
+        }
+
+        function createPaperCard(paper) {
+            const isCollected = collection.some(p => p.id === paper.id);
+            const sourceColors = {
+                'arXiv': 'bg-red-500/20 text-red-300 border-red-500/30',
+                'Google Scholar': 'bg-blue-500/20 text-blue-300 border-blue-500/30',
+                'PubMed': 'bg-green-500/20 text-green-300 border-green-500/30',
+                'IEEE Xplore': 'bg-yellow-500/20 text-yellow-300 border-yellow-500/30'
+            };
+
+            return `
+                <div class="paper-card glass-panel rounded-xl p-6 cursor-pointer group" onclick="showPaperDetail('${paper.id}')">
+                    <div class="flex justify-between items-start mb-3">
+                        <div class="flex-1 pr-4">
+                            <h3 class="text-lg font-semibold text-white group-hover:text-blue-400 transition-colors mb-2 line-clamp-2">
+                                ${paper.title}
+                            </h3>
+                            <div class="flex items-center space-x-3 text-sm text-slate-400 mb-2">
+                                <span class="flex items-center"><i class="fas fa-users mr-1"></i> ${paper.authors.join(', ')}</span>
+                                <span>•</span>
+                                <span>${paper.year}</span>
+                                <span>•</span>
+                                <span class="flex items-center text-yellow-400">
+                                    <i class="fas fa-quote-right mr-1"></i> ${paper.citations}
+                                </span>
+                            </div>
+                        </div>
+                        <div class="flex flex-col items-end space-y-2">
+                            <span class="source-badge px-3 py-1 rounded-full text-xs font-medium border ${sourceColors[paper.source] || 'bg-slate-700 text-slate-300'}">
+                                ${paper.source}
+                            </span>
+                            ${paper.openAccess ? '<span class="text-xs text-green-400 flex items-center"><i class="fas fa-unlock mr-1"></i>OA</span>' : ''}
+                        </div>
+                    </div>
+                    
+                    <p class="text-slate-400 text-sm mb-4 line-clamp-2 leading-relaxed">
+                        ${paper.abstract}
+                    </p>
+                    
+                    <div class="flex items-center justify-between">
+                        <div class="flex gap-2">
+                            ${paper.tags.map(tag => `<span class="px-2 py-1 bg-slate-800 rounded text-xs text-slate-300 border border-slate-700">${tag}</span>`).join('')}
+                        </div>
+                        <div class="flex items-center space-x-3">
+                            <button onclick="event.stopPropagation(); toggleSave('${paper.id}')" 
+                                    class="p-2 rounded-lg transition-all ${isCollected ? 'text-yellow-400 bg-yellow-400/10' : 'text-slate-400 hover:text-yellow-400 hover:bg-yellow-400/10'}">
+                                <i class="${isCollected ? 'fas' : 'far'} fa-bookmark"></i>
+                            </button>
+                            <button onclick="event.stopPropagation(); window.open('${paper.pdfUrl}', '_blank')" 
+                                    class="px-4 py-2 bg-blue-600/20 text-blue-400 rounded-lg text-sm hover:bg-blue-600/30 transition-colors flex items-center space-x-1">
+                                <i class="fas fa-external-link-alt"></i>
+                                <span>查看</span>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+
+        function showPaperDetail(paperId) {
+            const paper = mockPapers.find(p => p.id === paperId) || currentResults.find(p => p.id === paperId);
+            if (!paper) return;
+
+            const modal = document.getElementById('paper-modal');
+            const content = document.getElementById('paper-detail-content');
+            const isCollected = collection.some(p => p.id === paper.id);
+
+            content.innerHTML = `
+                <div class="sticky top-0 bg-slate-900 border-b border-slate-700 p-6 flex justify-between items-start z-10">
+                    <div>
+                        <div class="flex items-center space-x-2 mb-2">
+                            <span class="px-2 py-1 bg-blue-500/20 text-blue-300 rounded text-xs border border-blue-500/30">${paper.source}</span>
+                            <span class="text-slate-400 text-sm">${paper.year}</span>
+                        </div>
+                        <h2 class="text-2xl font-bold text-white pr-8">${paper.title}</h2>
+                    </div>
+                    <button onclick="closePaperModal()" class="p-2 hover:bg-slate-800 rounded-lg transition-colors">
+                        <i class="fas fa-times text-xl text-slate-400"></i>
+                    </button>
+                </div>
+                
+                <div class="p-6 space-y-6">
+                    <div>
+                        <h3 class="text-sm font-semibold text-slate-400 mb-2 uppercase tracking-wider">作者</h3>
+                        <div class="flex flex-wrap gap-2">
+                            ${paper.authors.map(author => `
+                                <span class="px-3 py-1 bg-slate-800 rounded-full text-sm text-slate-300 border border-slate-700">
+                                    <i class="fas fa-user-circle mr-1 text-slate-500"></i>${author}
+                                </span>
+                            `).join('')}
+                        </div>
+                    </div>
+
+                    <div>
+                        <h3 class="text-sm font-semibold text-slate-400 mb-2 uppercase tracking-wider">摘要</h3>
+                        <p class="text-slate-300 leading-relaxed">${paper.abstract}</p>
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-4">
+                        <div class="glass-panel rounded-lg p-4">
+                            <div class="text-slate-400 text-sm mb-1">引用次数</div>
+                            <div class="text-2xl font-bold text-yellow-400">${paper.citations}</div>
+                        </div>
+                        <div class="glass-panel rounded-lg p-4">
+                            <div class="text-slate-400 text-sm mb-1">DOI</div>
+                            <div class="text-sm text-blue-400 truncate">${paper.doi}</div>
+                        </div>
+                    </div>
+
+                    <div>
+                        <h3 class="text-sm font-semibold text-slate-400 mb-2 uppercase tracking-wider">关键词</h3>
+                        <div class="flex flex-wrap gap-2">
+                            ${paper.tags.map(tag => `<span class="px-3 py-1 bg-blue-500/10 text-blue-300 rounded-lg text-sm border border-blue-500/20">${tag}</span>`).join('')}
+                        </div>
+                    </div>
+
+                    <div class="flex gap-3 pt-4 border-t border-slate-700">
+                        <button onclick="toggleSave('${paper.id}'); updateModalSaveButton('${paper.id}')" 
+                                id="modal-save-btn"
+                                class="flex-1 py-3 rounded-xl font-semibold transition-all flex items-center justify-center space-x-2 ${isCollected ? 'bg-yellow-500/20 text-yellow-400 border border-yellow-500/30' : 'bg-slate-800 text-slate-300 hover:bg-slate-700 border border-slate-600'}">
+                            <i class="${isCollected ? 'fas' : 'far'} fa-bookmark"></i>
+                            <span>${isCollected ? '已收藏' : '收藏文献'}</span>
+                        </button>
+                        <button onclick="window.open('${paper.pdfUrl}', '_blank')" 
+                                class="flex-1 py-3 bg-gradient-to-r from-blue-600 to-cyan-500 hover:from-blue-700 hover:to-cyan-600 text-white rounded-xl font-semibold transition-all flex items-center justify-center space-x-2">
+                            <i class="fas fa-download"></i>
+                            <span>获取全文</span>
+                        </button>
+                    </div>
+                </div>
+            `;
+
+            modal.classList.remove('hidden');
+            setTimeout(() => {
+                content.classList.remove('scale-95', 'opacity-0');
+                content.classList.add('scale-100', 'opacity-100');
+            }, 10);
+        }
+
+        function closePaperModal() {
+            const modal = document.getElementById('paper-modal');
+            const content = document.getElementById('paper-detail-content');
+            
+            content.classList.remove('scale-100', 'opacity-100');
+            content.classList.add('scale-95', 'opacity-0');
+            
+            setTimeout(() => {
+                modal.classList.add('hidden');
+            }, 300);
+        }
+
+        function updateModalSaveButton(paperId) {
+            const isCollected = collection.some(p => p.id === paperId);
+            const btn = document.getElementById('modal-save-btn');
+            btn.className = `flex-1 py-3 rounded-xl font-semibold transition-all flex items-center justify-center space-x-2 ${isCollected ? 'bg-yellow-500/20 text-yellow-400 border border-yellow-500/30' : 'bg-slate-800 text-slate-300 hover:bg-slate-700 border border-slate-600'}`;
+            btn.innerHTML = `<i class="${isCollected ? 'fas' : 'far'} fa-bookmark"></i><span>${isCollected ? '已收藏' : '收藏文献'}</span>`;
+        }
+
+        // Collection Management
+        function toggleSave(paperId) {
+            const paper = mockPapers.find(p => p.id === paperId) || currentResults.find(p => p.id === paperId);
+            const index = collection.findIndex(p => p.id === paperId);
+            
+            if (index > -1) {
+                collection.splice(index, 1);
+                showNotification('已从收藏夹移除', 'info');
+            } else {
+                collection.push(paper);
+                showNotification('已添加到收藏夹', 'success');
+            }
+            
+            localStorage.setItem('scholarCollection', JSON.stringify(collection));
+            updateCollectionCount();
+            updateCollectionList();
+            
+            // Refresh display if in search results
+            if (currentResults.length > 0) {
+                displayResults(currentResults);
+            }
+        }
+
+        function updateCollectionCount() {
+            document.getElementById('collection-count').textContent = collection.length;
+            document.getElementById('saved-count').textContent = collection.length;
+        }
+
+        function toggleCollection() {
+            const modal = document.getElementById('collection-modal');
+            const panel = document.getElementById('collection-panel');
+            
+            if (modal.classList.contains('hidden')) {
+                modal.classList.remove('hidden');
+                updateCollectionList();
+                setTimeout(() => {
+                    panel.classList.remove('translate-x-full');
+                }, 10);
+            } else {
+                panel.classList.add('translate-x-full');
+                setTimeout(() => {
+                    modal.classList.add('hidden');
+                }, 300);
+            }
+        }
+
+        function updateCollectionList() {
+            const container = document.getElementById('collection-list');
+            
+            if (collection.length === 0) {
+                container.innerHTML = '<p class="text-slate-400 text-center py-10">暂无收藏文献</p>';
+                return;
+            }
+
+            container.innerHTML = collection.map(paper => `
+                <div class="glass-panel rounded-xl p-4 mb-4 group hover:border-blue-500/30 transition-all">
+                    <div class="flex justify-between items-start mb-2">
+                        <h4 class="font-semibold text-white line-clamp-2 flex-1 pr-2 cursor-pointer hover:text-blue-400" onclick="showPaperDetail('${paper.id}')">${paper.title}</h4>
+                        <button onclick="toggleSave('${paper.id}')" class="text-slate-400 hover:text-red-400 transition-colors">
+                            <i class="fas fa-trash-alt"></i>
+                        </button>
+                    </div>
+                    <div class="text-sm text-slate-400 mb-2">${paper.authors[0]} et al. • ${paper.year}</div>
+                    <div class="flex items-center justify-between">
+                        <span class="text-xs px-2 py-1 bg-slate-800 rounded text-slate-300">${paper.source}</span>
+                        <button onclick="showPaperDetail('${paper.id}')" class="text-sm text-blue-400 hover:text-blue-300">查看详情 →</button>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        // Export Functionality
+        function exportData() {
+            if (collection.length === 0) {
+                showNotification('收藏夹为空，无法导出', 'warning');
+                return;
+            }
+
+            const data = {
+                exportDate: new Date().toISOString(),
+                totalPapers: collection.length,
+                papers: collection
+            };
+
+            const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `scholar_collection_${new Date().toISOString().split('T')[0]}.json`;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+
+            showNotification('数据导出成功', 'success');
+        }
+
+        function loadMore() {
+            // Simulate loading more results
+            const btn = document.querySelector('#load-more button');
+            const originalText = btn.innerHTML;
+            btn.innerHTML = '<i class="fas fa-spinner fa-spin mr-2"></i>加载中...';
+            btn.disabled = true;
+
+            setTimeout(() => {
+                // In real implementation, this would fetch next page
+                showNotification('已加载更多文献', 'success');
+                btn.innerHTML = originalText;
+                btn.disabled = false;
+            }, 1000);
+        }
+
+        // Notification System
+        function showNotification(message, type = 'info') {
+            const colors = {
+                success: 'bg-green-500',
+                warning: 'bg-yellow-500',
+                info: 'bg-blue-500',
+                error: 'bg-red-500'
+            };
+
+            const notification = document.createElement('div');
+            notification.className = `fixed bottom-4 right-4 ${colors[type]} text-white px-6 py-3 rounded-xl shadow-2xl transform translate-y-20 opacity-0 transition-all duration-300 z-50 flex items-center space-x-2`;
+            notification.innerHTML = `
+                <i class="fas ${type === 'success' ? 'fa-check-circle' : type === 'warning' ? 'fa-exclamation-triangle' : 'fa-info-circle'}"></i>
+                <span>${message}</span>
+            `;
+
+            document.body.appendChild(notification);
+
+            setTimeout(() => {
+                notification.classList.remove('translate-y-20', 'opacity-0');
+            }, 10);
+
+            setTimeout(() => {
+                notification.classList.add('translate-y-20', 'opacity-0');
+                setTimeout(() => {
+                    document.body.removeChild(notification);
+                }, 300);
+            }, 3000);
+        }
+
+        // Close modal on escape key
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') {
+                closePaperModal();
+                if (!document.getElementById('collection-modal').classList.contains('hidden')) {
+                    toggleCollection();
+                }
+            }
+        });
+    </script>
+</body>
+</html>
